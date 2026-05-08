@@ -1,0 +1,14 @@
+# Détection scan Nmap
+alert tcp any any -> $HOME_NET any (msg:"SCAN Nmap SYN Scan détecté"; flags:S; threshold:type threshold, track by_src, count 20, seconds 3; sid:1000001; rev:1;)
+
+# Détection brute force SSH
+alert tcp any any -> $HOME_NET 22 (msg:"BRUTE FORCE SSH tentative détectée"; flow:to_server; threshold:type threshold, track by_src, count 5, seconds 60; sid:1000002; rev:1;)
+
+# Détection SQLi basique
+alert http any any -> $HOME_NET any (msg:"WEB SQLi tentative détectée"; http.uri; content:"union+select"; nocase; sid:1000003; rev:1;)
+
+# Détection XSS basique
+alert http any any -> $HOME_NET any (msg:"WEB XSS tentative détectée"; http.uri; content:"<script>"; nocase; sid:1000004; rev:1;)
+
+# Détection ping sweep
+alert icmp any any -> $HOME_NET any (msg:"SCAN ICMP Ping Sweep détecté"; threshold:type threshold, track by_src, count 10, seconds 3; sid:1000005; rev:1;)

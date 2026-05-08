@@ -1,0 +1,15 @@
+# Certificats SSL générés automatiquement
+config/wazuh_indexer_ssl_certs/
+
+# Variables d'environnement sensibles
+.env
+
+# Logs
+*.log
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db

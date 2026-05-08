@@ -1,0 +1,35 @@
+
+---
+vars:
+  address-groups:
+    HOME_NET: "[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]"
+    EXTERNAL_NET: "!$HOME_NET"
+
+outputs:
+  - fast:
+      enabled: yes
+      filename: fast.log
+  - eve-log:
+      enabled: yes
+      filename: eve.json
+      types:
+        - alert:
+            payload: yes
+            packet: yes
+        - http:
+            extended: yes
+        - dns:
+        - tls:
+        - ssh:
+        - flow:
+
+af-packet:
+  - interface: default
+
+detect:
+  profile: medium
+
+rule-files:
+  - suricata.rules
+
+default-rule-path: /etc/suricata/rules
