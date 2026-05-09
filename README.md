@@ -3,24 +3,36 @@
 Un SOC (Security Operations Center) complet déployable en une seule commande, conçu pour l'apprentissage et la démonstration des pratiques de cybersécurité.
 
 ## Architecture
-┌─────────────────────────────────────────────────────┐
-│                    MiniSOC-Lab                       │
-│                                                     │
-│  ┌─────────┐  ┌─────────┐  ┌─────────┐            │
-│  │  Wazuh  │  │ Zabbix  │  │ Grafana │            │
-│  │  SIEM   │  │Monitor  │  │Dashboard│            │
-│  └─────────┘  └─────────┘  └─────────┘            │
-│                                                     │
-│  ┌─────────┐  ┌─────────┐                          │
-│  │Suricata │  │  Zeek   │                          │
-│  │ IDS/IPS │  │ Network │                          │
-│  └─────────┘  └─────────┘                          │
-│                                                     │
-│  ┌─────────┐  ┌─────────┐                          │
-│  │ Linux   │  │  DVWA   │                          │
-│  │ Target  │  │Web Target│                         │
-│  └─────────┘  └─────────┘                          │
-└─────────────────────────────────────────────────────┘
+
+```mermaid
+graph TB
+    subgraph MiniSOC-Lab
+        subgraph SIEM
+            W[Wazuh Manager]
+            WI[Wazuh Indexer]
+            WD[Wazuh Dashboard]
+        end
+        subgraph Supervision
+            Z[Zabbix]
+            G[Grafana]
+        end
+        subgraph Réseau
+            S[Suricata IDS/IPS]
+            ZK[Zeek]
+        end
+        subgraph Cibles
+            LT[Linux Target]
+            DVWA[DVWA]
+        end
+    end
+
+    W --> WI
+    WI --> WD
+    S --> W
+    ZK --> W
+    LT --> W
+    Z --> G
+```
 
 ## Stack technique
 
@@ -58,8 +70,8 @@ sudo systemctl enable docker
 
 ```bash
 # Cloner le projet
-git clone https://github.com/williamWilliam10/miniSOC-lab.git
-cd miniSOC-lab
+git clone https://github.com/williamWilliam10/Minisoc_lab.git
+cd Minisoc_lab
 
 # Vérifier les prérequis
 make check
@@ -80,20 +92,20 @@ make deploy
 ## Commandes disponibles
 
 ```bash
-make help       # Affiche toutes les commandes
-make check      # Vérifie les prérequis
-make deploy     # Déploie le SOC complet
-make stop       # Arrête tous les services
-make restart    # Redémarre tous les services
-make status     # Affiche l'état des conteneurs
-make logs       # Affiche les logs en temps réel
-make clean      # Supprime tout
+make help            # Affiche toutes les commandes
+make check           # Vérifie les prérequis
+make deploy          # Déploie le SOC complet
+make install-agents  # Installe les agents Wazuh
+make stop            # Arrête tous les services
+make restart         # Redémarre tous les services
+make status          # Affiche l'état des conteneurs
+make logs            # Affiche les logs en temps réel
+make clean           # Supprime tout
 ```
 
-## Installation de l'agent Wazuh sur une cible
+## Installation de l'agent Wazuh sur une cible externe
 
 ```bash
-# Sur la machine cible
 sudo bash scripts/install-agent.sh <IP_DU_MANAGER>
 ```
 
