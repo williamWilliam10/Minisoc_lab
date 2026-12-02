@@ -244,26 +244,53 @@ fonctionnent de bout en bout**.
 
 ### 5.6 Tableaux de bord Grafana
 
-- **Où regarder** : http://localhost:3000 → *Connections* → *Data sources* → **Zabbix Solaris** (préconfigurée),
-  puis *Explore* : groupe `Solaris/*`, hôte `SRV-PARIS-DC01`, item `CPU utilization`.
+- **Où regarder** : http://localhost:3000 → *Dashboards* → **MiniSOC Solaris – Supervision des serveurs**
+  (préconstruit) : deux panneaux *Utilisation CPU* et *Mémoire disponible* pour SRV-PARIS-DC01 et SRV-LYON-FS01.
+  La source **Zabbix Solaris** est préconfigurée (*Connections* → *Data sources*) ; *Explore* reste disponible pour
+  des requêtes ad hoc.
 
 ---
 
 ## 6. Les quatre scénarios de l'Annexe C.5 : détection en place
 
-La partie **détection** des quatre scénarios est déjà déployée dans le SIEM, l'IPS et les agents. Les scripts de
-déclenchement automatisés (`make scenario-*`) constituent l'étape suivante du projet. Pour chaque scénario, ce
-tableau indique ce qui alertera et où le regarder.
+La partie **détection** des quatre scénarios est déployée dans le SIEM, l'IPS et les agents, et chaque scénario
+est **déclenchable automatiquement** par une commande `make`, rejouable autant de fois que voulu. Pour chaque
+scénario, ce tableau indique la commande de déclenchement, ce qui alerte et où le regarder.
 
 Dans Wazuh, le point d'entrée commun est ☰ → *Threat intelligence* → *Threat Hunting* → onglet *Events*,
 avec le filtre indiqué. La vue ☰ → *Threat intelligence* → *MITRE ATT&CK* montre les techniques couvertes.
 
-| Scénario (Annexe C.5) | Technique | Règles qui alertent | Filtre Threat Hunting |
-|---|---|---|---|
-| a. Rançongiciel | T1486 | 100120 (modification massive de fichiers, ≥ 20 en 60 s), 100121 (extension de rançongiciel) | `rule.groups:solaris_ransomware` |
-| b. Téléchargement de malware (EICAR) | T1105 / T1204.002 | 100110 (hash connu sur l'hôte, puis suppression automatique), 100111 (menace supprimée), 100201 (signature EICAR vue par l'IPS) | `rule.groups:solaris_malware` |
-| c. Exfiltration de données | T1048 | 100210 (flux sortant vers destination non référencée), 100220 (DLP), **100240 (corrélation IDS/IPS + DLP)** | `rule.groups:solaris_exfil` |
-| d. Compromission de compte (adaptation Linux) | T1110 | règles Wazuh natives sshd 5710/5760 (échecs), **5763** (force brute, avec blocage automatique 3 min par `firewall-drop`), 5715 (succès) ; Suricata 1000002 | `rule.groups:authentication_failures or rule.id:5715` |
+| Scénario (Annexe C.5) | Déclenchement | Technique | Règles qui alertent | Filtre |
+|---|---|---|---|---|
+| a. Rançongiciel | `make scenario-ransomware` | T1486 | 100120 (modification massive de fichiers, ≥ 20 en 60 s), 100121 (extension de rançongiciel) | `rule.groups:solaris_ransomware` |
+| b. Téléchargement de malware (EICAR) | `make scenario-malware` | T1105 / T1204.002 | 100110 (hash connu sur l'hôte, puis suppression automatique), 100111 (menace supprimée), 100201 (signature EICAR vue par l'IPS) | `rule.groups:solaris_malware` |
+| c. Exfiltration de données | `make scenario-exfil` | T1048 | 100210 (flux sortant vers destination non référencée), 100220 (DLP), **100240 (corrélation IDS/IPS + DLP)** | `rule.groups:solaris_exfil` |
+| d. Compromission de compte (adaptation Linux) | `make scenario-bruteforce` | T1110 | règles Wazuh natives sshd 5760 (échecs), **5763** (force brute, avec blocage automatique 3 min par `firewall-drop`), 5715 (succès) ; Suricata 1000002 | `rule.id:5760 or rule.id:5763 or rule.id:5715` |
+
+Pour enchaîner les quatre d'affilée : `make scenario-all`.
+
+### Captures de preuve (écrans + vidéos)
+
+`make capture` rejoue les quatre scénarios et, pour chacun, enregistre **une capture d'écran** et **une vidéo**
+de Wazuh montrant l'état *avant* puis l'alerte qui apparaît après déclenchement ; il capture aussi la carte MITRE
+ATT&CK, la supervision Zabbix (hôtes + données récentes) et le dashboard Grafana. Tout est écrit dans
+`screenshots/` et `videos/` :
+
+| Fichier | Contenu |
+|---|---|
+| `screenshots/c5-scenario-a-ransomware.png` + `videos/…-a-ransomware.mp4` | scénario a, alerte rançongiciel dans Wazuh |
+| `screenshots/c5-scenario-b-malware.png` + `videos/…-b-malware.mp4` | scénario b, détection EICAR + suppression automatique |
+| `screenshots/c5-scenario-c-exfil.png` + `videos/…-c-exfil.mp4` | scénario c, exfiltration + DLP + corrélation |
+| `screenshots/c5-scenario-d-bruteforce.png` + `videos/…-d-bruteforce.mp4` | scénario d, force brute SSH + blocage + succès |
+| `screenshots/c5-mitre-attck.png` | carte MITRE ATT&CK (tactiques et techniques couvertes, par agent) |
+| `screenshots/monitoring-zabbix-hosts.png` | les deux serveurs supervisés par Zabbix (rôle, site, disponibilité) |
+| `screenshots/monitoring-zabbix-latest-data.png` | données récentes (CPU, mémoire) des deux serveurs |
+| `screenshots/monitoring-grafana-dashboard.png` | dashboard Grafana avec la métrique CPU des deux serveurs |
+
+Pour ne (re)capturer que les vues de supervision, sans rejouer d'attaque : `bash scripts/capture/run-capture.sh static`.
+
+> **Prérequis de capture** (une seule fois) : `cd scripts/capture && npm install && npx playwright install chromium`,
+> et `ffmpeg` installé (conversion `.webm` → `.mp4`). Le lab doit être déployé (`make deploy`).
 
 > **Scénario d, à dire au jury** : l'environnement du lab est 100 % Linux (pas de contrôleur de domaine Windows).
 > Le scénario de compromission de compte est donc **adapté** en force brute SSH (plusieurs échecs puis un succès).

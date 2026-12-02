@@ -13,7 +13,8 @@ COMPOSE = docker compose -p minisoc \
 	-f docker-compose.zabbix.yml
 
 .PHONY: help check env certs build deploy up wait-wazuh reload-wazuh zabbix-setup suricata-update \
-        slack verify stop start restart status logs clean
+        slack verify stop start restart status logs clean \
+        scenario-ransomware scenario-malware scenario-exfil scenario-bruteforce scenario-all capture
 
 help:
 	@echo "=========================================================="
@@ -31,6 +32,15 @@ help:
 	@echo "  make zabbix-setup     (Re)declare les hotes dans Zabbix"
 	@echo "  make suricata-update  Telecharge les signatures ET Open dans Suricata"
 	@echo "  make slack            Active la remontee d'alertes vers Slack (.env)"
+	@echo ""
+	@echo "  Scenarios de l'Annexe C.5 (rejouables pour les captures) :"
+	@echo "  make scenario-ransomware   Rancongiciel T1486 (SRV-LYON-FS01)"
+	@echo "  make scenario-malware      Telechargement de malware EICAR (SRV-PARIS-DC01)"
+	@echo "  make scenario-exfil        Exfiltration T1048 + DLP (SRV-LYON-FS01)"
+	@echo "  make scenario-bruteforce   Force brute SSH T1110 (SRV-LYON-FS01)"
+	@echo "  make scenario-all          Enchaine les 4 scenarios"
+	@echo "  make capture               Joue les scenarios + capture ecrans/videos (preuves)"
+	@echo "  make capture               Scenarios + captures d'ecran et videos (Playwright)"
 	@echo "=========================================================="
 
 check:
@@ -52,6 +62,21 @@ certs:
 	else \
 		echo "Certificats Wazuh deja presents."; \
 	fi
+
+scenario-ransomware:
+	@bash scripts/scenarios/ransomware.sh
+scenario-malware:
+	@bash scripts/scenarios/malware.sh
+scenario-exfil:
+	@bash scripts/scenarios/exfil.sh
+scenario-bruteforce:
+	@bash scripts/scenarios/bruteforce.sh
+scenario-all:
+	@bash scripts/scenarios/all.sh
+
+# Joue les scenarios ET capture ecrans + videos dans screenshots/ et videos/
+capture:
+	@bash scripts/capture/run-capture.sh
 
 build:
 	@$(COMPOSE) build

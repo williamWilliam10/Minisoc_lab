@@ -13,3 +13,7 @@ config/wazuh_indexer_ssl_certs/
 # OS
 .DS_Store
 Thumbs.db
+
+
+# Dépendances Node des scripts de capture (restaurées par `npm install`)
+scripts/capture/node_modules/

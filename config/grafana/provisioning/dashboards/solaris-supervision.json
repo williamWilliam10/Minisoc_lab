@@ -1,0 +1,63 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": { "type": "alexanderzobnin-zabbix-datasource", "uid": "zabbix_solaris" },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "drawStyle": "line", "fillOpacity": 15, "lineWidth": 2 } },
+        "overrides": []
+      },
+      "gridPos": { "h": 11, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "title": "Utilisation CPU - SRV-PARIS-DC01 et SRV-LYON-FS01",
+      "type": "timeseries",
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "alexanderzobnin-zabbix-datasource", "uid": "zabbix_solaris" },
+          "queryType": "0",
+          "group": { "filter": "/Solaris.*/" },
+          "host": { "filter": "/SRV-.*/" },
+          "application": { "filter": "" },
+          "item": { "filter": "CPU utilization" },
+          "options": { "showDisabledItems": false },
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": { "type": "alexanderzobnin-zabbix-datasource", "uid": "zabbix_solaris" },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "custom": { "drawStyle": "line", "fillOpacity": 15, "lineWidth": 2 } },
+        "overrides": []
+      },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 11 },
+      "id": 2,
+      "title": "Memoire disponible - SRV-PARIS-DC01 et SRV-LYON-FS01",
+      "type": "timeseries",
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "alexanderzobnin-zabbix-datasource", "uid": "zabbix_solaris" },
+          "queryType": "0",
+          "group": { "filter": "/Solaris.*/" },
+          "host": { "filter": "/SRV-.*/" },
+          "application": { "filter": "" },
+          "item": { "filter": "Available memory" },
+          "options": { "showDisabledItems": false },
+          "refId": "A"
+        }
+      ]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["solaris", "minisoc"],
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "title": "MiniSOC Solaris - Supervision des serveurs",
+  "uid": "solaris-supervision",
+  "version": 1
+}

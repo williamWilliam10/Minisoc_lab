@@ -73,7 +73,7 @@ services:
       - zabbix-web
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
-      GF_INSTALL_PLUGINS: alexanderzobnin-zabbix-app
+      GF_INSTALL_PLUGINS: alexanderzobnin-zabbix-app 5.2.1
       ZABBIX_PASSWORD: ${ZABBIX_ADMIN_PASSWORD:-zabbix}
     ports:
       - "3000:3000"

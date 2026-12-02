@@ -18,6 +18,7 @@
 10. [Tests réalisés et résultats](#10-tests-réalisés-et-résultats)
 11. [Limites connues du lab](#11-limites-connues-du-lab)
 12. [Questions probables du jury](#12-questions-probables-du-jury)
+13. [Captures de preuve automatisées](#13-captures-de-preuve-automatisées)
 
 ---
 
@@ -428,14 +429,25 @@ SRV-SIEM et liste des problèmes ouverts.
 
 ## 7. Grafana
 
-- Image `grafana/grafana:11.4.0`. Le plugin **`alexanderzobnin-zabbix-app`** est installé au démarrage
-  (`GF_INSTALL_PLUGINS`, accès Internet nécessaire).
+- Image `grafana/grafana:11.4.0`. Le plugin **`alexanderzobnin-zabbix-app` est épinglé en version `5.2.1`**
+  dans `GF_INSTALL_PLUGINS` (accès Internet nécessaire au démarrage). La version la plus récente (6.x) exige
+  Grafana ≥ 11.6 : sous Grafana 11.4 son module frontend ne se charge pas (404 sur `@grafana/runtime/unstable`)
+  et la datasource apparaît « introuvable » alors même que le backend répond. La 5.2.1 (compatible Grafana
+  ≥ 10.4.8) est la dernière version qui fonctionne avec 11.4 — voir le journal, problème 12.
 - Provisionnement automatique (`config/grafana/provisioning/`) :
   - `plugins/zabbix.yml` : active l'application Zabbix ;
-  - `datasources/zabbix.yml` : crée la source **« Zabbix Solaris »** (`http://zabbix-web:8080/api_jsonrpc.php`,
-    compte `Admin`). Le mot de passe est injecté par la variable d'environnement `ZABBIX_PASSWORD` et n'est pas
-    écrit dans le fichier.
-- **Aucun tableau de bord n'est préconstruit** : utilisez *Explore*, ou créez un tableau pendant la préparation.
+  - `datasources/zabbix.yml` : crée la source **« Zabbix Solaris »** (uid `zabbix_solaris`,
+    `http://zabbix-web:8080/api_jsonrpc.php`, compte `Admin`). Le mot de passe est injecté par la variable
+    d'environnement `ZABBIX_PASSWORD` et n'est pas écrit dans le fichier.
+  - `dashboards/dashboards.yml` + `dashboards/solaris-supervision.json` : **tableau de bord préconstruit**
+    « MiniSOC Solaris – Supervision des serveurs » (uid `solaris-supervision`), deux panneaux séries
+    temporelles : *Utilisation CPU* et *Mémoire disponible* pour SRV-PARIS-DC01 et SRV-LYON-FS01 (filtres par
+    expression régulière `/Solaris.*/` sur le groupe et `/SRV-.*/` sur l'hôte).
+
+> Si le plugin a déjà été installé en 6.x dans le volume `grafana-data`, changer la variable ne le rétrograde
+> pas : supprimer le dossier du plugin du volume puis recréer le conteneur —
+> `docker exec grafana rm -rf /var/lib/grafana/plugins/alexanderzobnin-zabbix-app` puis
+> `docker compose … up -d --force-recreate grafana`.
 
 ---
 
@@ -483,6 +495,8 @@ Ce journal permet de répondre à « qu'est-ce qui vous a posé problème ? ».
 | 9 | Panne d'un serveur signalée par Wazuh au bout de plus de 10 min | délais par défaut (10 min côté Wazuh, 3 min côté Zabbix) | délais ramenés à 1 min (3.3 n° 6, 6.3) |
 | 10 | Alerte permanente « Zabbix agent is not available » | l'hôte par défaut « Zabbix server » n'a pas d'agent | hôte supprimé par le script |
 | 11 | `make check` signalait les ports 1514/1515 occupés | ces ports, déjà publiés par le lab, s'affichent comme une plage `1514-1515` que le test ne reconnaissait pas | détection via `docker ps --filter publish=PORT` |
+| 12 | Dashboard Grafana « No data », datasource Zabbix « introuvable » côté frontend alors que le backend répond | le plugin 6.12.0 (dernière version) charge `@grafana/runtime/unstable`, absent de Grafana 11.4 (le plugin 6.x exige ≥ 11.6) | plugin épinglé en `5.2.1` (compatible ≥ 10.4.8) ; plugin 6.x retiré du volume puis Grafana recréé (section 7) |
+| 13 | Vue Zabbix *Latest data* vide (« Filter is not set »), filtre ignoré via l'URL | cette vue impose un groupe/hôte renseigné dans le filtre, non pilotable de façon fiable par paramètres d'URL | le script de capture remplit le multiselect *Hosts* dans l'interface (idempotent) puis applique le filtre |
 
 ---
 
@@ -528,7 +542,8 @@ Tous ces tests ont été faits sur le lab déployé (Mac Intel, Colima 4 CPU / 1
   l'indexeur est aussi stocké sous forme de hash dans `internal_users.yml` : changer seulement `.env` ne suffit
   pas.
 - **Clés TLS en 644** (3.2).
-- **Grafana** : pas de tableau de bord préconstruit.
+- **Grafana** : plugin Zabbix figé en 5.2.1 (contrainte de compatibilité avec Grafana 11.4, voir 7 et problème 12) ;
+  une montée de version de Grafana imposerait de réévaluer la version du plugin.
 - **Dépendance à Internet** au premier déploiement (images, paquets, ET Open, plugin Grafana).
 
 ---
@@ -571,3 +586,22 @@ matrice de criticité et à l'astreinte.
 **« Est-ce que ça tourne sur n'importe quel poste ? »**
 Oui, partout où Docker est disponible avec 8 Go de RAM alloués : toutes les images sont amd64/arm64, sur Mac
 Intel, Mac Apple Silicon ou Linux.
+
+---
+
+## 13. Captures de preuve automatisées
+
+`scripts/capture/` produit les preuves attendues par le jury, dans `screenshots/` et `videos/`, via un navigateur
+Chromium piloté par **Playwright** (installé dans `scripts/capture/node_modules`).
+
+- `capture-wazuh.mjs` : se connecte à Wazuh, ouvre la vue *Discover* filtrée par la requête KQL du scénario,
+  **enregistre une vidéo**, déclenche le scénario (`WZ_TRIGGER`), rafraîchit jusqu'à voir de nouvelles alertes,
+  puis prend la capture. Piloté par variables d'environnement (`WZ_QUERY`, `WZ_OUT`, `WZ_VIDEO`, `WZ_TRIGGER`,
+  `WZ_TITLE`).
+- `capture-static.mjs` : captures sans attaque — carte MITRE ATT&CK de Wazuh, vues Zabbix *Hosts* et *Latest data*,
+  dashboard Grafana (`TARGET` = `mitre` | `zabbix-hosts` | `zabbix-latest` | `grafana`).
+- `run-capture.sh` : orchestrateur (`make capture`). `… scenarios` ne joue que les 4 scénarios, `… static` que les
+  vues de supervision. Les vidéos brutes `.webm` sont converties en `.mp4` (H.264) avec **ffmpeg**, en gardant les
+  dernières 35 s (le moment « avant → alerte »). Sans ffmpeg, seul le `.webm` est conservé.
+
+Fichiers produits : voir le tableau « Captures de preuve » de `DEMO.md` (section 6).
