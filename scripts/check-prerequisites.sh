@@ -1,98 +1,62 @@
 #!/bin/bash
-
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
-
-echo "=========================================="
-echo "   MiniSOC-Lab - Vérification prérequis"
-echo "=========================================="
-
+# ==========================================================================
+#  MiniSOC-Lab Solaris - Verification des prerequis (macOS et Linux)
+# ==========================================================================
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 ERRORS=0
+ok()   { echo -e "${GREEN}OK${NC} $*"; }
+warn() { echo -e "${YELLOW}ATTENTION${NC} $*"; }
+ko()   { echo -e "${RED}ERREUR${NC} $*"; ERRORS=$((ERRORS+1)); }
 
-# Docker
-echo -n "Vérification Docker... "
-if command -v docker &>/dev/null; then
-    if docker info &>/dev/null; then
-        echo -e "${GREEN}OK${NC} ($(docker --version))"
-    else
-        echo -e "${RED}ERREUR - Docker n'est pas démarré${NC}"
-        echo "  → sudo systemctl start docker"
-        ERRORS=$((ERRORS+1))
-    fi
-else
-    echo -e "${RED}ERREUR - Docker non installé${NC}"
-    echo "  → https://docs.docker.com/engine/install/"
-    ERRORS=$((ERRORS+1))
+echo "=========================================="
+echo "   MiniSOC-Lab Solaris - Prerequis"
+echo "=========================================="
+
+echo -n "Docker... "
+if ! command -v docker >/dev/null; then ko "Docker non installe"
+elif ! docker info >/dev/null 2>&1; then ko "moteur Docker arrete (Docker Desktop ou 'colima start')"
+else ok "$(docker --version)"; fi
+
+echo -n "Docker Compose v2... "
+docker compose version >/dev/null 2>&1 && ok "$(docker compose version --short)" || ko "absent"
+
+echo -n "make, curl... "
+command -v make >/dev/null && command -v curl >/dev/null && ok "" || ko "make ou curl absent"
+
+if docker info >/dev/null 2>&1; then
+  echo -n "Architecture du moteur Docker... "
+  ok "$(docker info --format '{{.Architecture}}') (images du lab multi-architecture)"
+
+  # Memoire allouee a la VM Docker (Docker Desktop / Colima), pas celle du Mac
+  MEM=$(docker info --format '{{.MemTotal}}')
+  MEM_GB=$((MEM / 1024 / 1024 / 1024))
+  echo -n "Memoire allouee a Docker (8 Go minimum)... "
+  if [ "$MEM_GB" -ge 7 ]; then ok "${MEM_GB} Go"
+  else ko "${MEM_GB} Go : augmentez-la (Docker Desktop > Settings > Resources, ou 'colima start --memory 10')"; fi
+
+  echo -n "vm.max_map_count (indexeur Wazuh, 262144 requis)... "
+  MMC=$(docker run --rm alpine:3.20 sysctl -n vm.max_map_count 2>/dev/null)
+  if [ "${MMC:-0}" -ge 262144 ]; then ok "$MMC"
+  else
+    warn "${MMC:-inconnu} : correction automatique..."
+    docker run --rm --privileged alpine:3.20 sysctl -w vm.max_map_count=262144 >/dev/null 2>&1 \
+      && ok "fixe a 262144 (a refaire apres redemarrage de la VM Docker)" \
+      || ko "impossible : 'colima ssh -- sudo sysctl -w vm.max_map_count=262144'"
+  fi
 fi
 
-# Docker Compose
-echo -n "Vérification Docker Compose... "
-if docker compose version &>/dev/null; then
-    echo -e "${GREEN}OK${NC} ($(docker compose version))"
-else
-    echo -e "${RED}ERREUR - Docker Compose non installé${NC}"
-    echo "  → https://docs.docker.com/compose/install/"
-    ERRORS=$((ERRORS+1))
-fi
-
-# Make
-echo -n "Vérification Make... "
-if command -v make &>/dev/null; then
-    echo -e "${GREEN}OK${NC} ($(make --version | head -1))"
-else
-    echo -e "${RED}ERREUR - Make non installé${NC}"
-    echo "  → sudo apt-get install -y make"
-    ERRORS=$((ERRORS+1))
-fi
-
-# Git
-echo -n "Vérification Git... "
-if command -v git &>/dev/null; then
-    echo -e "${GREEN}OK${NC} ($(git --version))"
-else
-    echo -e "${RED}ERREUR - Git non installé${NC}"
-    echo "  → sudo apt-get install -y git"
-    ERRORS=$((ERRORS+1))
-fi
-
-# RAM
-echo -n "Vérification RAM (minimum 8GB)... "
-RAM=$(free -g | awk '/^Mem:/{print $2}')
-if [ "$RAM" -ge 8 ]; then
-    echo -e "${GREEN}OK${NC} (${RAM}GB disponible)"
-else
-    echo -e "${YELLOW}ATTENTION${NC} (${RAM}GB disponible, 8GB recommandé)"
-fi
-
-# Espace disque
-echo -n "Vérification espace disque (minimum 20GB)... "
-DISK=$(df -BG / | awk 'NR==2{print $4}' | sed 's/G//')
-if [ "$DISK" -ge 20 ]; then
-    echo -e "${GREEN}OK${NC} (${DISK}GB disponible)"
-else
-    echo -e "${YELLOW}ATTENTION${NC} (${DISK}GB disponible, 20GB recommandé)"
-fi
-
-# Ports
-echo "Vérification des ports..."
-PORTS=(443 1514 1515 3000 8080 8888 9200 55000)
-for PORT in "${PORTS[@]}"; do
-    echo -n "  Port $PORT... "
-    if ss -tlnp | grep -q ":$PORT "; then
-        echo -e "${RED}OCCUPÉ${NC}"
-        ERRORS=$((ERRORS+1))
-    else
-        echo -e "${GREEN}Libre${NC}"
-    fi
+echo "Ports locaux utilises par le lab..."
+for PORT in 443 1514 1515 3000 8080 9200 10051 55000; do
+  if [ -n "$(docker ps -q --filter publish="$PORT" 2>/dev/null)" ]; then
+    # Port publie par un conteneur (le lab deja lance) : pas un conflit
+    echo -e "  port $PORT ${GREEN}utilise par le lab ($(docker ps --filter publish="$PORT" --format '{{.Names}}' | head -1))${NC}"
+  elif lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    ko "  port $PORT deja occupe par une autre application ($(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN | awk 'NR==2{print $1}'))"
+  else
+    echo -e "  port $PORT ${GREEN}libre${NC}"
+  fi
 done
 
 echo "=========================================="
-if [ "$ERRORS" -eq 0 ]; then
-    echo -e "${GREEN}Tous les prérequis sont satisfaits !${NC}"
-    echo "Vous pouvez lancer : make deploy"
-else
-    echo -e "${RED}$ERRORS erreur(s) détectée(s). Corrigez-les avant de continuer.${NC}"
-fi
-echo "=========================================="
+if [ "$ERRORS" -eq 0 ]; then echo -e "${GREEN}Prerequis satisfaits.${NC}"; exit 0
+else echo -e "${RED}$ERRORS erreur(s) a corriger avant 'make deploy'.${NC}"; exit 1; fi

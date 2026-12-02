@@ -1,10 +1,19 @@
 # Wazuh App Copyright (C) 2017, Wazuh Inc. (License GPLv2)
-version: '3'
-
+# Generateur de certificats TLS (version multi-architecture amd64/arm64).
+# Les certificats sont produits dans un volume Docker puis extraits vers
+# config/wazuh_indexer_ssl_certs par `make certs` : le generateur fait des
+# chown que les partages de fichiers macOS (Colima, Docker Desktop) refusent.
 services:
   generator:
-    image: wazuh/wazuh-certs-generator:0.0.1
+    image: wazuh/wazuh-certs-generator:0.0.5
     hostname: wazuh-certs-generator
+    environment:
+      - CERT_TOOL_VERSION=4.14
+      - CERT_TOOL_REPOSITORY=${CERT_TOOL_REPOSITORY:-prod}
     volumes:
-      - ./config/wazuh_indexer_ssl_certs/:/certificates/
-      - ./config/certs.yml:/config/certs.yml
+      - certs:/certificates/
+      - ./config/certs.yml:/config/certs.yml:ro
+
+volumes:
+  certs:
+    name: minisoc_certs_tmp

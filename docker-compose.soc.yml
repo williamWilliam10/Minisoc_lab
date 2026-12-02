@@ -1,112 +1,80 @@
-version: '3.7'
-
+# ==========================================================================
+#  MiniSOC-Lab / Solaris - Sonde IDS/IPS et serveurs surveilles
+#  A lancer avec docker-compose.wazuh.yml (reseau et volumes communs) :
+#  utiliser le Makefile (make deploy).
+# ==========================================================================
 services:
 
-  # ─── SURICATA ─────────────────────────────────────────
+  # --- Sonde IDS/IPS (lot E) ----------------------------------------------
+  # Substitut open source du moteur FortiGuard IPS integre au FortiGate 100F.
+  # Ecoute le pont br-solaris (tous les flux du lab). Ses alertes (eve.json)
+  # sont lues par le manager Wazuh via le volume suricata-logs.
   suricata:
-    image: jasonish/suricata:latest
+    image: jasonish/suricata:7.0
     container_name: suricata
-    restart: always
+    restart: unless-stopped
     network_mode: host
     cap_add:
       - NET_ADMIN
       - NET_RAW
+      - SYS_NICE
     volumes:
-      - ./soc-config/suricata:/etc/suricata
+      - ./soc-config/suricata/rules:/opt/solaris-rules:ro
       - suricata-logs:/var/log/suricata
-    command: -i wlan0
+      - suricata-lib:/var/lib/suricata
+    command:
+      - -i
+      - br-solaris
+      - -s
+      - /opt/solaris-rules/solaris.rules
+      - --set
+      - vars.address-groups.HOME_NET=[10.200.30.0/24,10.200.50.0/24]
+      - --set
+      - vars.address-groups.EXTERNAL_NET=!$$HOME_NET
+      - --set
+      - vars.address-groups.REFERENCED_NET=[10.200.40.0/24]
+      # Le pont Docker agrege les paquets (GRO) : sans cela, alertes
+      # "truncated packet" en serie
+      - --set
+      - default-packet-size=65535
 
-  # ─── ZEEK ─────────────────────────────────────────────
-  zeek:
-    image: zeek/zeek:latest
-    container_name: zeek
-    restart: always
-    network_mode: host
+  # --- SRV-PARIS-DC01 : siege, controleur de domaine ----------------------
+  srv-paris-dc01:
+    build: ./hosts
+    image: minisoc/solaris-host:latest
+    container_name: srv-paris-dc01
+    hostname: SRV-PARIS-DC01
+    restart: unless-stopped
+    init: true
+    cap_add:
+      - NET_ADMIN        # reponse active Wazuh (blocage iptables)
+    environment:
+      WAZUH_MANAGER: wazuh.manager
+      ZABBIX_SERVER: zabbix-server
+      SITE: Paris (siege)
+      ROLE: Controleur de domaine
+    networks:
+      default:
+        ipv4_address: 10.200.30.10
+
+  # --- SRV-LYON-FS01 : site regional, serveur de fichiers -----------------
+  srv-lyon-fs01:
+    build: ./hosts         # meme image que SRV-PARIS-DC01 (cache de construction partage)
+    image: minisoc/solaris-host:latest
+    container_name: srv-lyon-fs01
+    hostname: SRV-LYON-FS01
+    restart: unless-stopped
+    init: true
     cap_add:
       - NET_ADMIN
-      - NET_RAW
-    volumes:
-      - zeek-logs:/usr/local/zeek/logs
-    command: zeek -i wlan0
-
-  # ─── ZABBIX ───────────────────────────────────────────
-  zabbix-db:
-    image: postgres:15
-    container_name: zabbix-db
-    restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    volumes:
-      - zabbix-db-data:/var/lib/postgresql/data
-
-  zabbix-server:
-    image: zabbix/zabbix-server-pgsql:latest
-    container_name: zabbix-server
-    restart: always
-    environment:
-      DB_SERVER_HOST: zabbix-db
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    depends_on:
-      - zabbix-db
-    volumes:
-      - zabbix-data:/var/lib/zabbix
-
-  zabbix-frontend:
-    image: zabbix/zabbix-web-nginx-pgsql:latest
-    container_name: zabbix-frontend
-    restart: always
-    ports:
-      - "8080:8080"
-    environment:
-      DB_SERVER_HOST: zabbix-db
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      ZBX_SERVER_HOST: zabbix-server
-      PHP_TZ: Europe/Paris
-    depends_on:
-      - zabbix-server
-
-  # ─── GRAFANA ──────────────────────────────────────────
-  grafana:
-    image: grafana/grafana:latest
-    container_name: grafana
-    restart: always
-    ports:
-      - "3000:3000"
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
-    volumes:
-      - grafana-data:/var/lib/grafana
-
-  # ─── CIBLES ───────────────────────────────────────────
-  linux-target:
-    image: ubuntu:22.04
-    container_name: linux-target
-    restart: always
-    # On ajoute les dossiers manquants et on nettoie les anciens fichiers de lock
-    command: >
-      /bin/bash -c "
-      apt-get update && apt-get install -y openssh-server rsyslog &&
-      mkdir -p /run/sshd &&
-      rm -f /run/rsyslogd.pid &&
-      sed -i '/imklog/s/^/#/' /etc/rsyslog.conf &&
-      rsyslogd &&
-      /usr/sbin/sshd -D" 
-  dvwa:
-    image: vulnerables/web-dvwa:latest
-    container_name: dvwa
-    restart: always
-    ports:
-      - "8888:80"
+      WAZUH_MANAGER: wazuh.manager
+      ZABBIX_SERVER: zabbix-server
+      SITE: Lyon (site regional)
+      ROLE: Serveur de fichiers
+    networks:
+      default:
+        ipv4_address: 10.200.30.20
 
 volumes:
-  suricata-logs:
-  zeek-logs:
-  zabbix-data:
-  zabbix-db-data:
-  grafana-data:
+  suricata-lib:

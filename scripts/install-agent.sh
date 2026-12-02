@@ -6,7 +6,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m'
 
 WAZUH_MANAGER_IP=${1:-"127.0.0.1"}
-WAZUH_VERSION="4.7.3"
+WAZUH_VERSION="4.14.11"
 
 echo "=========================================="
 echo "   MiniSOC-Lab - Installation Agent Wazuh"

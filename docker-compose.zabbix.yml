@@ -1,0 +1,89 @@
+# ==========================================================================
+#  MiniSOC-Lab / Solaris - Supervision technique Zabbix (lot H, tableau 20bis)
+#  Images officielles multi-architecture (amd64/arm64).
+#  Les agents Zabbix tournent DANS les serveurs SRV-PARIS-DC01 et SRV-LYON-FS01
+#  (docker-compose.soc.yml) : les noms d'hotes sont identiques a ceux du SIEM.
+#  Les hotes sont declares dans Zabbix par scripts/zabbix-setup.py (make zabbix-setup).
+# ==========================================================================
+services:
+
+  mysql-server:
+    image: mysql:8.0
+    container_name: mysql-server
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+      - --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zabbix}
+      MYSQL_USER: ${MYSQL_USER:-zabbix}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-zabbix_pass}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_pass}
+    volumes:
+      - zabbix-mysql-data:/var/lib/mysql
+    networks:
+      default:
+        ipv4_address: 10.200.50.20
+
+  zabbix-server:
+    image: zabbix/zabbix-server-mysql:ubuntu-7.0-latest
+    container_name: zabbix-server
+    restart: unless-stopped
+    depends_on:
+      - mysql-server
+    environment:
+      DB_SERVER_HOST: mysql-server
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zabbix}
+      MYSQL_USER: ${MYSQL_USER:-zabbix}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-zabbix_pass}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_pass}
+    ports:
+      - "10051:10051"
+    networks:
+      default:
+        ipv4_address: 10.200.50.21
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-mysql:ubuntu-7.0-latest
+    container_name: zabbix-web
+    restart: unless-stopped
+    depends_on:
+      - zabbix-server
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_SERVER_NAME: MiniSOC Solaris
+      DB_SERVER_HOST: mysql-server
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zabbix}
+      MYSQL_USER: ${MYSQL_USER:-zabbix}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-zabbix_pass}
+      PHP_TZ: Europe/Paris
+    ports:
+      - "8080:8080"
+    networks:
+      default:
+        ipv4_address: 10.200.50.22
+
+  # Tableaux de bord Grafana adosses a Zabbix (rapport, section 14.6)
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: grafana
+    restart: unless-stopped
+    depends_on:
+      - zabbix-web
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
+      GF_INSTALL_PLUGINS: alexanderzobnin-zabbix-app
+      ZABBIX_PASSWORD: ${ZABBIX_ADMIN_PASSWORD:-zabbix}
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks:
+      default:
+        ipv4_address: 10.200.50.23
+
+volumes:
+  zabbix-mysql-data:
+  grafana-data:

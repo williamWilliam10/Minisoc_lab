@@ -1,131 +1,45 @@
-# MiniSOC-Lab
+# MiniSOC-Lab : SOC Solaris
 
-Un SOC (Security Operations Center) complet déployable en une seule commande, conçu pour l'apprentissage et la démonstration des pratiques de cybersécurité.
+Plateforme de démonstration du SOC de l'étude de cas **Solaris SAS / MERIDIAN CONSULTING**
+(rapport §13.6, Annexe C.5), déployable en une seule commande sur Mac (Intel ou Apple Silicon) ou sous Linux.
 
-## Architecture
+**Le guide de démonstration complet se trouve dans [DEMO.md](DEMO.md)** : correspondance avec le rapport,
+substitutions justifiées, démonstrations pas à pas et captures à réaliser.
+La documentation technique complète (configuration de A à Z, problèmes rencontrés, tests, limites) se trouve
+dans **[CONFIGURATION.md](CONFIGURATION.md)**.
 
-```mermaid
-graph TB
-    subgraph MiniSOC-Lab
-        subgraph SIEM
-            W[Wazuh Manager]
-            WI[Wazuh Indexer]
-            WD[Wazuh Dashboard]
-        end
-        subgraph Supervision
-            Z[Zabbix]
-            G[Grafana]
-        end
-        subgraph Réseau
-            S[Suricata IDS/IPS]
-            ZK[Zeek]
-        end
-        subgraph Cibles
-            LT[Linux Target]
-            DVWA[DVWA]
-        end
-    end
+## Stack
 
-    W --> WI
-    WI --> WD
-    S --> W
-    ZK --> W
-    LT --> W
-    Z --> G
-```
+| Brique | Outil | Rapport |
+|---|---|---|
+| SIEM | Wazuh 4.14.11 (manager, indexer, dashboard) | §13.1, Tableau 15bis |
+| IDS/IPS | Suricata 7 (substitut de FortiGuard IPS) | Lot E |
+| Équivalent EDR | Agent Wazuh : FIM temps réel, hashs, réponse active | Lot D, §9.1 |
+| DLP | Signatures Suricata + règles Wazuh | §9.4 |
+| Serveurs surveillés | SRV-PARIS-DC01 (siège), SRV-LYON-FS01 (Lyon) | §2, Tableau 25 |
+| Supervision | Zabbix 7.0 + Grafana | Lot H, §14.6 |
 
-## Stack technique
-
-| Outil | Rôle |
-|-------|------|
-| Wazuh | SIEM, détection d'intrusion, conformité |
-| Suricata | IDS/IPS réseau |
-| Zeek | Analyse comportementale réseau |
-| Zabbix | Supervision infrastructure |
-| Grafana | Visualisation métriques |
-| DVWA | Application web vulnérable (cible) |
-| Linux Target | Serveur Linux (cible) |
-
-## Prérequis
-
-- Docker >= 24.0
-- Docker Compose >= 2.0
-- make
-- git
-- 8GB RAM minimum
-- 20GB espace disque
-
-### Installation des prérequis
+## Démarrage rapide
 
 ```bash
-# Ubuntu/Debian
-sudo apt-get install -y docker.io docker-compose-v2 make git
-
-# Démarrer Docker
-sudo systemctl start docker
-sudo systemctl enable docker
+make deploy    # tout le lab (10 à 15 min au premier lancement)
+make verify    # contrôle de chaque brique
+make stop      # arrêt (données conservées) / make start pour relancer
+make clean     # suppression complète (conteneurs, volumes, certificats)
 ```
 
-## Déploiement
+| Interface | URL | Identifiants |
+|---|---|---|
+| Wazuh | https://localhost | admin / SecretPassword |
+| Zabbix | http://localhost:8080 | Admin / zabbix |
+| Grafana | http://localhost:3000 | admin / admin123 |
 
-```bash
-# Cloner le projet
-git clone https://github.com/williamWilliam10/Minisoc_lab.git
-cd Minisoc_lab
+Prérequis : Docker Desktop ou Colima avec **8 Go de RAM alloués à Docker**, `make`, `curl`.
 
-# Vérifier les prérequis
-make check
-
-# Déployer le SOC complet
-make deploy
-```
-
-## Accès aux interfaces
-
-| Interface | URL | Login | Password |
-|-----------|-----|-------|----------|
-| Wazuh Dashboard | https://localhost | admin | SecretPassword |
-| Grafana | http://localhost:3000 | admin | admin123 |
-| Zabbix | http://localhost:8080 | Admin | zabbix |
-| DVWA | http://localhost:8888 | admin | password |
-
-## Commandes disponibles
-
-```bash
-make help            # Affiche toutes les commandes
-make check           # Vérifie les prérequis
-make deploy          # Déploie le SOC complet
-make install-agents  # Installe les agents Wazuh
-make stop            # Arrête tous les services
-make restart         # Redémarre tous les services
-make status          # Affiche l'état des conteneurs
-make logs            # Affiche les logs en temps réel
-make clean           # Supprime tout
-```
-
-## Installation de l'agent Wazuh sur une cible externe
+## Enrôler une machine externe dans le SIEM
 
 ```bash
 sudo bash scripts/install-agent.sh <IP_DU_MANAGER>
-```
-
-## Scénarios d'attaque
-
-### Scan de ports
-```bash
-nmap -sS <IP_CIBLE>
-```
-
-### Brute force SSH
-```bash
-hydra -l root -P /usr/share/wordlists/rockyou.txt ssh://<IP_CIBLE>
-```
-
-### Attaque web sur DVWA
-```bash
-# Ouvrir http://localhost:8888
-# Login : admin / password
-# Tester SQLi, XSS, CSRF...
 ```
 
 ## Auteur

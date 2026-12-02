@@ -1,0 +1,31 @@
+# ==========================================================================
+#  MiniSOC-Lab / Solaris - Signatures locales de la sonde IDS/IPS
+#  Suricata est le substitut open source du moteur FortiGuard IPS integre au
+#  FortiGate 100F retenu au lot E (rapport, Lot E, "Justification du choix").
+#
+#  Variables (definies au lancement, voir docker-compose.soc.yml) :
+#    HOME_NET       = reseaux internes Solaris du lab (serveurs + SOC)
+#    REFERENCED_NET = destinations externes referencees (DMZ / partenaires valides)
+#  Toute destination hors de ces deux ensembles est "non referencee".
+#  Messages sans accents (compatibilite).
+# ==========================================================================
+
+# --- Reconnaissance / force brute (conserves du projet initial) ------------
+alert tcp any any -> $HOME_NET any (msg:"SOLARIS IPS - Scan de ports SYN detecte"; flags:S; threshold:type threshold, track by_src, count 20, seconds 3; classtype:attempted-recon; sid:1000001; rev:2;)
+alert tcp any any -> $HOME_NET 22 (msg:"SOLARIS IPS - Tentatives repetees de connexion SSH (force brute)"; flow:to_server; flags:S; threshold:type threshold, track by_src, count 5, seconds 60; classtype:attempted-admin; sid:1000002; rev:2;)
+
+# --- Malware : signature du fichier de test EICAR (eicar.org) ---------------
+# Equivalent d'une signature antivirus/IPS FortiGuard. Visible uniquement sur
+# un flux en clair (le FortiGate de production fait de l'inspection TLS).
+alert tcp any any -> $HOME_NET any (msg:"SOLARIS IPS - Signature de malware EICAR detectee dans un flux entrant"; flow:established,to_client; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; classtype:trojan-activity; sid:9200001; rev:1;)
+
+# --- Flux sortants vers destination non referencee (tableau 15ter) ----------
+alert tcp $HOME_NET any -> ![$HOME_NET,$REFERENCED_NET] 21 (msg:"SOLARIS IPS - Depot FTP sortant vers destination non referencee"; flow:to_server,established; content:"STOR "; nocase; depth:5; classtype:policy-violation; sid:9200010; rev:1;)
+alert http $HOME_NET any -> ![$HOME_NET,$REFERENCED_NET] any (msg:"SOLARIS IPS - Envoi HTTP (PUT/POST) sortant vers destination non referencee"; flow:to_server,established; http.method; pcre:"/^(PUT|POST)$/"; classtype:policy-violation; sid:9200011; rev:1;)
+alert tcp $HOME_NET any -> ![$HOME_NET,$REFERENCED_NET] ![21,80,443] (msg:"SOLARIS IPS - Volume sortant important vers destination non referencee"; flow:to_server,established; stream_size:client,>,100000; threshold:type limit, track by_src, count 1, seconds 300; classtype:policy-violation; sid:9200012; rev:1;)
+
+# --- DLP : motifs de donnees sensibles dans un flux sortant (section 9.4) ---
+# Nom ou contenu marque "confidentiel" (niveau "reglementees a diffusion restreinte")
+alert tcp $HOME_NET any -> ![$HOME_NET,$REFERENCED_NET] any (msg:"SOLARIS DLP - Fichier marque CONFIDENTIEL dans un flux sortant"; flow:to_server,established; content:"confidentiel"; nocase; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; sid:9200020; rev:1;)
+# Numero de securite sociale francais (NIR, 15 chiffres, espaces optionnels)
+alert tcp $HOME_NET any -> ![$HOME_NET,$REFERENCED_NET] any (msg:"SOLARIS DLP - Numero de securite sociale (NIR) dans un flux sortant"; flow:to_server,established; pcre:"/(^|[^0-9])[12] ?[0-9]{2} ?(0[1-9]|1[0-2]) ?(2[AB]|[0-9]{2}) ?[0-9]{3} ?[0-9]{3} ?[0-9]{2}([^0-9]|$)/"; threshold:type limit, track by_src, count 1, seconds 60; classtype:policy-violation; sid:9200021; rev:1;)

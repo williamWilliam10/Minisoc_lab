@@ -1,0 +1,125 @@
+<!--
+  MiniSOC-Lab / Etude de cas Solaris SAS - MERIDIAN CONSULTING
+  Regles de detection personnalisees (plage 100100-100299)
+
+  100100-100199 : equivalent EDR/XDR (lot D, section 9.1) avec l'agent Wazuh
+                  (FIM temps reel, base de hashs, reponse active)
+  100200-100299 : IDS/IPS (lot E) et DLP (section 9.4) a partir des alertes Suricata
+                  (substitut du moteur FortiGuard IPS du FortiGate 100F)
+
+  Les descriptions sont volontairement sans accents (compatibilite moteur de regles).
+-->
+
+<group name="solaris,edr_equivalent,">
+
+  <!-- Fichier dont le hash MD5 figure dans la base de menaces connues
+       (etc/lists/solaris-malware-hashes, contient notamment le fichier de test EICAR).
+       Declenche la reponse active remove-threat (voir wazuh_manager.conf). -->
+  <rule id="100110" level="13">
+    <if_sid>554, 550</if_sid>
+    <list field="md5" lookup="match_key">etc/lists/solaris-malware-hashes</list>
+    <description>EDR (equivalent Wazuh) : fichier malveillant connu detecte : $(file)</description>
+    <mitre>
+      <id>T1204.002</id>
+    </mitre>
+    <group>malware,solaris_malware,</group>
+  </rule>
+
+  <!-- Compte rendu de la reponse active (journal active-responses.log de l'agent) -->
+  <rule id="100111" level="12">
+    <if_sid>657</if_sid>
+    <match>Successfully removed threat</match>
+    <description>EDR (equivalent Wazuh) : menace supprimee automatiquement : $(parameters.alert.syscheck.path)</description>
+    <group>active_response,solaris_malware,</group>
+  </rule>
+
+  <rule id="100112" level="12">
+    <if_sid>657</if_sid>
+    <match>Error removing threat</match>
+    <description>EDR (equivalent Wazuh) : echec de suppression de la menace : $(parameters.alert.syscheck.path)</description>
+    <group>active_response,solaris_malware,</group>
+  </rule>
+
+  <!-- Detection comportementale d'un chiffrement de masse (rancongiciel, T1486) :
+       au moins 20 fichiers crees/modifies/supprimes en moins de 60 s sur un meme hote. -->
+  <rule id="100120" level="12" frequency="20" timeframe="60">
+    <if_matched_group>syscheck_file</if_matched_group>
+    <same_location />
+    <description>EDR (equivalent Wazuh) : modification massive de fichiers, comportement de rancongiciel</description>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+    <group>solaris_ransomware,</group>
+  </rule>
+
+  <!-- Apparition de fichiers portant une extension typique de rancongiciel -->
+  <rule id="100121" level="12">
+    <if_sid>554</if_sid>
+    <field name="file" type="pcre2">(?i)\.(encrypted|locked|crypt|enc|ransom)$</field>
+    <description>EDR (equivalent Wazuh) : fichier a extension de rancongiciel cree : $(file)</description>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+    <group>solaris_ransomware,</group>
+  </rule>
+
+</group>
+
+
+<group name="solaris,ids,suricata,">
+
+  <!-- Toute alerte issue des signatures Solaris (fichier soc-config/suricata/rules/solaris.rules) -->
+  <rule id="100200" level="8">
+    <if_sid>86601</if_sid>
+    <field name="alert.signature">^SOLARIS</field>
+    <description>IPS (Suricata, substitut FortiGuard) : $(alert.signature)</description>
+    <group>solaris_ips,</group>
+  </rule>
+
+  <!-- Telechargement d'un fichier portant la signature EICAR (test antivirus/IPS) -->
+  <rule id="100201" level="12">
+    <if_sid>100200</if_sid>
+    <field name="alert.signature_id">^9200001$</field>
+    <description>IPS (Suricata, substitut FortiGuard) : signature de malware (EICAR) dans un flux vers $(dest_ip)</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>malware,solaris_malware,</group>
+  </rule>
+
+  <!-- Flux sortant vers une destination non referencee (cas d'usage du tableau 15ter) -->
+  <rule id="100210" level="9">
+    <if_sid>100200</if_sid>
+    <field name="alert.signature_id" type="pcre2">^92000(10|11|12)$</field>
+    <description>IPS (Suricata, substitut FortiGuard) : flux sortant vers destination non referencee $(dest_ip) depuis $(src_ip)</description>
+    <mitre>
+      <id>T1048</id>
+    </mitre>
+    <group>solaris_exfil,</group>
+  </rule>
+
+  <!-- DLP : donnees sensibles detectees dans un flux sortant -->
+  <rule id="100220" level="12">
+    <if_sid>100200</if_sid>
+    <field name="alert.signature_id" type="pcre2">^92000(20|21)$</field>
+    <description>DLP (regle Wazuh/Suricata) : donnees sensibles sortantes vers $(dest_ip) : $(alert.signature)</description>
+    <mitre>
+      <id>T1048</id>
+    </mitre>
+    <group>solaris_dlp,solaris_exfil,</group>
+  </rule>
+
+  <!-- Correlation IDS/IPS + DLP : plusieurs indicateurs d'exfiltration differents
+       depuis la meme source en moins de 5 minutes -->
+  <rule id="100240" level="14" frequency="2" timeframe="300">
+    <if_matched_group>solaris_exfil</if_matched_group>
+    <same_field>src_ip</same_field>
+    <different_field>alert.signature_id</different_field>
+    <description>Correlation IDS/IPS + DLP : exfiltration probable de donnees depuis $(src_ip) vers $(dest_ip)</description>
+    <mitre>
+      <id>T1048</id>
+    </mitre>
+    <group>solaris_exfil,solaris_correlation,</group>
+  </rule>
+
+</group>

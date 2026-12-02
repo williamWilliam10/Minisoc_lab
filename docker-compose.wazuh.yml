@@ -1,11 +1,17 @@
-# Wazuh App Copyright (C) 2017, Wazuh Inc. (License GPLv2)
-version: '3.7'
-
+# ==========================================================================
+#  MiniSOC-Lab / Solaris - SIEM Wazuh (rapport, section 13.1, tableau 15bis)
+#  Base : wazuh-docker v4.14.11 single-node (Wazuh Inc., GPLv2)
+#  Images multi-architecture amd64/arm64 a partir de la 4.14.3 (la 4.7.3
+#  d'origine n'existait qu'en amd64).
+#  Ce fichier definit aussi le reseau commun du lab (solaris_lan) : il est
+#  toujours charge en premier par le Makefile.
+# ==========================================================================
 services:
   wazuh.manager:
-    image: wazuh/wazuh-manager:4.7.3
+    image: wazuh/wazuh-manager:4.14.11
+    container_name: wazuh.manager
     hostname: wazuh.manager
-    restart: always
+    restart: unless-stopped
     ulimits:
       memlock:
         soft: -1
@@ -20,14 +26,14 @@ services:
       - "55000:55000"
     environment:
       - INDEXER_URL=https://wazuh.indexer:9200
-      - INDEXER_USERNAME=admin
-      - INDEXER_PASSWORD=SecretPassword
+      - INDEXER_USERNAME=${INDEXER_USERNAME:-admin}
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD:-SecretPassword}
       - FILEBEAT_SSL_VERIFICATION_MODE=full
       - SSL_CERTIFICATE_AUTHORITIES=/etc/ssl/root-ca.pem
       - SSL_CERTIFICATE=/etc/ssl/filebeat.pem
       - SSL_KEY=/etc/ssl/filebeat.key
-      - API_USERNAME=wazuh-wui
-      - API_PASSWORD=MyS3cr37P450r.*-
+      - API_USERNAME=${API_USERNAME:-wazuh-wui}
+      - API_PASSWORD=${API_PASSWORD:-MyS3cr37P450r.*-}
     volumes:
       - wazuh_api_configuration:/var/ossec/api/configuration
       - wazuh_etc:/var/ossec/etc
@@ -43,16 +49,25 @@ services:
       - ./config/wazuh_indexer_ssl_certs/root-ca-manager.pem:/etc/ssl/root-ca.pem
       - ./config/wazuh_indexer_ssl_certs/wazuh.manager.pem:/etc/ssl/filebeat.pem
       - ./config/wazuh_indexer_ssl_certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key
+      # Configuration Solaris (copiee dans /var/ossec au demarrage du conteneur)
       - ./config/wazuh_cluster/wazuh_manager.conf:/wazuh-config-mount/etc/ossec.conf
+      - ./config/wazuh_rules/solaris_rules.xml:/wazuh-config-mount/etc/rules/solaris_rules.xml
+      - ./config/wazuh_lists/solaris-malware-hashes:/wazuh-config-mount/etc/lists/solaris-malware-hashes
+      # Alertes de la sonde IDS/IPS Suricata (lecture seule)
+      - suricata-logs:/var/log/suricata:ro
+    networks:
+      default:
+        ipv4_address: 10.200.50.10
 
   wazuh.indexer:
-    image: wazuh/wazuh-indexer:4.7.3
+    image: wazuh/wazuh-indexer:4.14.11
+    container_name: wazuh.indexer
     hostname: wazuh.indexer
-    restart: always
+    restart: unless-stopped
     ports:
       - "9200:9200"
     environment:
-      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      - "OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"
     ulimits:
       memlock:
         soft: -1
@@ -62,28 +77,32 @@ services:
         hard: 65536
     volumes:
       - wazuh-indexer-data:/var/lib/wazuh-indexer
-      - ./config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-indexer/certs/root-ca.pem
-      - ./config/wazuh_indexer_ssl_certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/certs/wazuh.indexer.key
-      - ./config/wazuh_indexer_ssl_certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/certs/wazuh.indexer.pem
-      - ./config/wazuh_indexer_ssl_certs/admin.pem:/usr/share/wazuh-indexer/certs/admin.pem
-      - ./config/wazuh_indexer_ssl_certs/admin-key.pem:/usr/share/wazuh-indexer/certs/admin-key.pem
-      - ./config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/opensearch.yml
-      - ./config/wazuh_indexer/internal_users.yml:/usr/share/wazuh-indexer/opensearch-security/internal_users.yml
+      - ./config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem
+      - ./config/wazuh_indexer_ssl_certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.key
+      - ./config/wazuh_indexer_ssl_certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem
+      - ./config/wazuh_indexer_ssl_certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem
+      - ./config/wazuh_indexer_ssl_certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem
+      - ./config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml
+      - ./config/wazuh_indexer/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
+    networks:
+      default:
+        ipv4_address: 10.200.50.11
 
   wazuh.dashboard:
-    image: wazuh/wazuh-dashboard:4.7.3
+    image: wazuh/wazuh-dashboard:4.14.11
+    container_name: wazuh.dashboard
     hostname: wazuh.dashboard
-    restart: always
+    restart: unless-stopped
     ports:
-      - 443:5601
+      - "443:5601"
     environment:
-      - INDEXER_USERNAME=admin
-      - INDEXER_PASSWORD=SecretPassword
+      - INDEXER_USERNAME=${INDEXER_USERNAME:-admin}
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD:-SecretPassword}
       - WAZUH_API_URL=https://wazuh.manager
-      - DASHBOARD_USERNAME=kibanaserver
-      - DASHBOARD_PASSWORD=kibanaserver
-      - API_USERNAME=wazuh-wui
-      - API_PASSWORD=MyS3cr37P450r.*-
+      - DASHBOARD_USERNAME=${DASHBOARD_USERNAME:-kibanaserver}
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-kibanaserver}
+      - API_USERNAME=${API_USERNAME:-wazuh-wui}
+      - API_PASSWORD=${API_PASSWORD:-MyS3cr37P450r.*-}
     volumes:
       - ./config/wazuh_indexer_ssl_certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem
       - ./config/wazuh_indexer_ssl_certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem
@@ -94,9 +113,24 @@ services:
       - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
     depends_on:
       - wazuh.indexer
-    links:
-      - wazuh.indexer:wazuh.indexer
-      - wazuh.manager:wazuh.manager
+      - wazuh.manager
+    networks:
+      default:
+        ipv4_address: 10.200.50.12
+
+networks:
+  default:
+    name: solaris_lan
+    driver: bridge
+    driver_opts:
+      # Nom fixe du pont : la sonde Suricata ecoute dessus (equivalent d'un
+      # FortiGate place en coupure sur tous les flux du lab)
+      com.docker.network.bridge.name: br-solaris
+    ipam:
+      config:
+        - subnet: 10.200.0.0/16
+          ip_range: 10.200.250.0/24   # adresses dynamiques (conteneurs ponctuels)
+          gateway: 10.200.0.1
 
 volumes:
   wazuh_api_configuration:
@@ -113,3 +147,4 @@ volumes:
   wazuh-indexer-data:
   wazuh-dashboard-config:
   wazuh-dashboard-custom:
+  suricata-logs:

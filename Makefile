@@ -1,120 +1,141 @@
-# ==========================================
-#   MiniSOC-Lab - Makefile
-# ==========================================
+# ==========================================================================
+#   MiniSOC-Lab / Etude de cas Solaris SAS - MERIDIAN CONSULTING
+#   Un seul projet, un seul Makefile : SIEM Wazuh + IDS/IPS Suricata +
+#   serveurs SRV-PARIS-DC01 / SRV-LYON-FS01 + supervision Zabbix/Grafana
+# ==========================================================================
 
-.PHONY: help check certs deploy stop restart clean status logs install-agents
+-include .env
+export
 
-# Affiche l'aide par défaut
+COMPOSE = docker compose -p minisoc \
+	-f docker-compose.wazuh.yml \
+	-f docker-compose.soc.yml \
+	-f docker-compose.zabbix.yml
+
+.PHONY: help check env certs build deploy up wait-wazuh reload-wazuh zabbix-setup suricata-update \
+        slack verify stop start restart status logs clean
+
 help:
-	@echo "=========================================="
-	@echo "   MiniSOC-Lab - Commandes disponibles"
-	@echo "=========================================="
+	@echo "=========================================================="
+	@echo "   MiniSOC-Lab Solaris - Commandes disponibles"
+	@echo "=========================================================="
+	@echo "  make deploy           Deploie tout le lab (SIEM, IPS, serveurs, Zabbix)"
+	@echo "  make verify           Verifie que chaque brique remonte bien"
+	@echo "  make status           Etat des conteneurs"
+	@echo "  make logs             Journaux en temps reel"
+	@echo "  make stop             Arrete le lab (donnees conservees)"
+	@echo "  make start            Redemarre le lab arrete"
+	@echo "  make clean            Supprime tout (conteneurs, volumes, certificats)"
 	@echo ""
-	@echo "  make check           Vérifie les prérequis"
-	@echo "  make deploy          Déploie le SOC complet"
-	@echo "  make install-agents  Installe les agents Wazuh"
-	@echo "  make stop            Arrête tous les services"
-	@echo "  make restart         Redémarre tous les services"
-	@echo "  make status          Affiche l'état des conteneurs"
-	@echo "  make logs            Affiche les logs en temps réel"
-	@echo "  make clean           Supprime tout (conteneurs + volumes)"
-	@echo ""
-	@echo "=========================================="
+	@echo "  make reload-wazuh     Applique une modification des regles/config Wazuh"
+	@echo "  make zabbix-setup     (Re)declare les hotes dans Zabbix"
+	@echo "  make suricata-update  Telecharge les signatures ET Open dans Suricata"
+	@echo "  make slack            Active la remontee d'alertes vers Slack (.env)"
+	@echo "=========================================================="
 
-# Vérifie les prérequis
 check:
 	@bash scripts/check-prerequisites.sh
 
-# Copie .env.example vers .env si .env n'existe pas
 env:
-	@if [ ! -f .env ]; then \
-		echo "Création du fichier .env depuis .env.example..."; \
-		cp .env.example .env; \
-		echo ".env créé ! Vous pouvez modifier les mots de passe dans .env"; \
-	else \
-		echo ".env existe déjà."; \
-	fi
+	@if [ ! -f .env ]; then cp .env.example .env; echo ".env cree depuis .env.example"; fi
 
-# Génère les certificats SSL Wazuh
 certs:
-	@if [ ! -d config/wazuh_indexer_ssl_certs ] || [ -z "$$(ls -A config/wazuh_indexer_ssl_certs 2>/dev/null)" ]; then \
-		echo "Génération des certificats SSL Wazuh..."; \
-		docker compose -f generate-indexer-certs.yml run --rm generator; \
-		echo "Certificats générés !"; \
+	@if [ ! -f config/wazuh_indexer_ssl_certs/root-ca.pem ]; then \
+		echo "Generation des certificats TLS Wazuh..."; \
+		rm -rf config/wazuh_indexer_ssl_certs && mkdir -p config/wazuh_indexer_ssl_certs && \
+		docker compose -p minisoc-certs -f generate-indexer-certs.yml run --rm generator >/dev/null && \
+		docker run --rm -v minisoc_certs_tmp:/certs alpine:3.20 tar -C /certs -cf - . \
+			| tar -xf - -C config/wazuh_indexer_ssl_certs && \
+		chmod 644 config/wazuh_indexer_ssl_certs/* && \
+		docker compose -p minisoc-certs -f generate-indexer-certs.yml down -v >/dev/null 2>&1; \
+		ls config/wazuh_indexer_ssl_certs/root-ca-manager.pem >/dev/null && echo "  Certificats generes." ; \
 	else \
-		echo "Certificats déjà existants, on passe."; \
+		echo "Certificats Wazuh deja presents."; \
 	fi
 
-# Installe les agents Wazuh sur les cibles
-install-agents:
-	@echo "Attente que linux-target soit prêt..."
-	@until docker exec linux-target bash -c "! fuser /var/lib/apt/lists/lock 2>/dev/null"; do \
-		echo "  apt en cours, attente 5 secondes..."; \
+build:
+	@$(COMPOSE) build
+
+up:
+	@$(COMPOSE) up -d --build
+
+deploy: check env certs up wait-wazuh zabbix-setup suricata-update
+	@if [ -n "$(SLACK_WEBHOOK_URL)" ]; then $(MAKE) --no-print-directory slack; fi
+	@echo ""
+	@echo "=========================================================="
+	@echo " MiniSOC-Lab Solaris deploye"
+	@echo "=========================================================="
+	@echo "  Wazuh (SIEM)   https://localhost        admin / $(or $(INDEXER_PASSWORD),SecretPassword)"
+	@echo "  Zabbix         http://localhost:8080    Admin / zabbix"
+	@echo "  Grafana        http://localhost:3000    admin / $(or $(GRAFANA_PASSWORD),admin123)"
+	@echo ""
+	@echo "  Hotes : SRV-PARIS-DC01 (10.200.30.10)  SRV-LYON-FS01 (10.200.30.20)"
+	@echo "  Controle : make verify"
+	@echo "=========================================================="
+
+wait-wazuh:
+	@echo "Attente du SIEM Wazuh (premier demarrage : 2 a 5 minutes)..."
+	@for i in $$(seq 1 90); do \
+		if docker exec wazuh.manager /var/ossec/bin/wazuh-control status 2>/dev/null | grep -q "wazuh-analysisd is running" \
+		   && curl -sk -o /dev/null https://localhost/ ; then \
+			echo "  Wazuh operationnel."; exit 0; \
+		fi; \
 		sleep 5; \
-	done
-	@echo "linux-target prêt, installation de l'agent Wazuh..."
-	@docker exec linux-target bash -c "$(shell cat scripts/install-agent.sh)" -- $(shell docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' minisoc-lab-wazuh.manager-1 2>/dev/null || echo "wazuh.manager")
-	@echo "Agent installé sur linux-target !"
+	done; echo "  Wazuh n'est pas pret apres 7 min 30 : voir 'make logs'."; exit 1
 
-# Déploie le SOC complet
-deploy: check env certs
-	@echo "Démarrage de la stack Wazuh..."
-	@docker compose -f docker-compose.wazuh.yml up -d
-	@echo "Attente démarrage Wazuh (60 secondes)..."
-	@sleep 60
-	@echo "Démarrage des services SOC..."
-	@docker compose -f docker-compose.soc.yml up -d
-	@echo "Attente démarrage des services SOC (30 secondes)..."
-	@sleep 30
-	@make install-agents
-	@echo "=========================================="
-	@echo "MiniSOC-Lab déployé avec succès !"
-	@echo ""
-	@echo "Accès aux interfaces :"
-	@echo "  Wazuh Dashboard : https://localhost"
-	@echo "    Login : admin"
-	@echo "    Password : SecretPassword"
-	@echo ""
-	@echo "  Grafana : http://localhost:3000"
-	@echo "    Login : admin"
-	@echo "    Password : admin123"
-	@echo ""
-	@echo "  Zabbix : http://localhost:8080"
-	@echo "    Login : Admin"
-	@echo "    Password : zabbix"
-	@echo ""
-	@echo "  DVWA : http://localhost:8888"
-	@echo "    Login : admin"
-	@echo "    Password : password"
-	@echo "=========================================="
+# L'image Wazuh ne recopie config/ qu'a la creation du conteneur : cette cible
+# applique a chaud ossec.conf, solaris_rules.xml et la liste de hashs.
+reload-wazuh:
+	@docker exec wazuh.manager sh -c '\
+		cp -r /wazuh-config-mount/etc/* /var/ossec/etc/ && \
+		/var/ossec/bin/wazuh-analysisd -t && \
+		/var/ossec/bin/wazuh-control restart >/dev/null' \
+		&& echo "Configuration Wazuh rechargee." \
+		|| echo "ERREUR de configuration : voir le message ci-dessus (ancienne config conservee en memoire)."
+	@if [ -n "$(SLACK_WEBHOOK_URL)" ]; then $(MAKE) --no-print-directory slack; fi
 
-# Arrête tous les services
+zabbix-setup:
+	@docker run --rm --network solaris_lan \
+		-e ZABBIX_PASSWORD=$(or $(ZABBIX_ADMIN_PASSWORD),zabbix) \
+		-v "$(CURDIR)/scripts/zabbix-setup.py:/zabbix-setup.py:ro" \
+		python:3.12-alpine python -u /zabbix-setup.py
+
+suricata-update:
+	@echo "Telechargement des signatures Emerging Threats Open (equivalent flux FortiGuard)..."
+	@docker exec suricata suricata-update -q --no-test && docker restart suricata >/dev/null \
+		&& echo "  Signatures chargees, Suricata redemarre." \
+		|| echo "  Echec (pas d'Internet ?) : seules les signatures Solaris locales sont actives."
+
+# Remontee d'alerte automatique vers Slack (rapport, Annexe C.5)
+# Alertes de niveau >= SLACK_ALERT_LEVEL envoyees au webhook SLACK_WEBHOOK_URL.
+slack:
+	@if [ -z "$(SLACK_WEBHOOK_URL)" ]; then echo "Renseignez SLACK_WEBHOOK_URL dans .env"; exit 1; fi
+	@docker exec -e HOOK="$(SLACK_WEBHOOK_URL)" -e LEVEL="$(SLACK_ALERT_LEVEL)" wazuh.manager sh -c '\
+		if ! grep -q "<name>slack</name>" /var/ossec/etc/ossec.conf; then \
+		printf "\n<ossec_config>\n  <integration>\n    <name>slack</name>\n    <hook_url>%s</hook_url>\n    <level>%s</level>\n    <alert_format>json</alert_format>\n  </integration>\n</ossec_config>\n" "$$HOOK" "$${LEVEL:-10}" >> /var/ossec/etc/ossec.conf; \
+		/var/ossec/bin/wazuh-control restart >/dev/null; fi'
+	@echo "Integration Slack active (alertes de niveau >= $(or $(SLACK_ALERT_LEVEL),10))."
+
+verify:
+	@bash scripts/verify.sh
+
 stop:
-	@echo "Arrêt des services SOC..."
-	@docker compose -f docker-compose.soc.yml down
-	@echo "Arrêt de la stack Wazuh..."
-	@docker compose -f docker-compose.wazuh.yml down
+	@$(COMPOSE) stop
 
-# Redémarre tous les services
-restart: stop deploy
+start:
+	@$(COMPOSE) start
+	@if [ -n "$(SLACK_WEBHOOK_URL)" ]; then $(MAKE) --no-print-directory slack; fi
 
-# Affiche l'état des conteneurs
+restart: stop start
+
 status:
-	@echo "=== Stack Wazuh ==="
-	@docker compose -f docker-compose.wazuh.yml ps
-	@echo ""
-	@echo "=== Services SOC ==="
-	@docker compose -f docker-compose.soc.yml ps
+	@$(COMPOSE) ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"
 
-# Affiche les logs
 logs:
-	@docker compose -f docker-compose.wazuh.yml logs -f &
-	@docker compose -f docker-compose.soc.yml logs -f
+	@$(COMPOSE) logs -f --tail=50
 
-# Supprime tout
 clean:
-	@echo "Suppression de tous les conteneurs et volumes..."
-	@docker compose -f docker-compose.soc.yml down -v
-	@docker compose -f docker-compose.wazuh.yml down -v
-	@sudo rm -rf config/wazuh_indexer_ssl_certs
-	@echo "Nettoyage terminé !"
+	@echo "Suppression des conteneurs, volumes et certificats du lab..."
+	@$(COMPOSE) down -v --remove-orphans
+	@rm -rf config/wazuh_indexer_ssl_certs 2>/dev/null || sudo rm -rf config/wazuh_indexer_ssl_certs
+	@echo "Nettoyage termine."
